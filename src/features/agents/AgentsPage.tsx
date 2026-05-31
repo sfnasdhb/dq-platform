@@ -4,19 +4,23 @@ import { RefreshCw, Cpu, MemoryStick, Activity } from 'lucide-react'
 import { Card } from '../../components/ui/Card'
 import { AgentStatusBadge } from '../../components/shared/AgentStatusBadge'
 import { Button } from '../../components/ui/Button'
-import { mockAgents } from '../../lib/mockData'
+import { useAgents } from '../../hooks/useApi'
 import { cn, formatRelativeTime } from '../../lib/utils'
-import type { AgentRole } from '../../types'
+import type { AgentRole, Agent } from '../../types'
 import { toast } from 'sonner'
 
 export function AgentsPage() {
-  const [agents, setAgents] = useState(mockAgents)
+  const baseAgents = useAgents()
+  const [overrides, setOverrides] = useState<Record<string, Partial<Agent>>>({})
   const [restarting, setRestarting] = useState<string | null>(null)
+
+  // live agents + local restart overrides
+  const agents = baseAgents.map((a) => (overrides[a.id] ? { ...a, ...overrides[a.id] } : a))
 
   const restart = async (id: string) => {
     setRestarting(id)
     await new Promise(r => setTimeout(r, 1500))
-    setAgents(prev => prev.map(a => a.id === id ? { ...a, status: 'HEALTHY' as const, cpu_pct: 10, memory_pct: 28, queue_lag: 0 } : a))
+    setOverrides(prev => ({ ...prev, [id]: { status: 'HEALTHY', cpu_pct: 10, memory_pct: 28, queue_lag: 0 } }))
     setRestarting(null)
     toast.success('Agent restarted successfully')
   }

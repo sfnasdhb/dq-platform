@@ -9,7 +9,7 @@ import { Modal } from '../../components/ui/Modal'
 import { Select } from '../../components/ui/Select'
 import { HealthScoreBadge, HealthBar } from '../../components/shared/HealthScoreBadge'
 import { EmptyState } from '../../components/shared/EmptyState'
-import { mockDatasets } from '../../lib/mockData'
+import { useDatasets } from '../../hooks/useApi'
 import { cn, formatNumber, formatRelativeTime, statusColor } from '../../lib/utils'
 import type { Dataset, SourceType, SlaTier, PayloadFormat } from '../../types'
 import { useForm } from 'react-hook-form'
@@ -228,7 +228,8 @@ export function DatasetsPage() {
   const [filter, setFilter] = useState<'ALL' | SourceType>('ALL')
   const [showOnboard, setShowOnboard] = useState(false)
 
-  const filtered = mockDatasets.filter((d) => {
+  const datasets = useDatasets()
+  const filtered = datasets.filter((d) => {
     const matchSearch = d.source_name.includes(search.toLowerCase()) || d.owner.includes(search.toLowerCase())
     const matchFilter = filter === 'ALL' || d.source_type === filter
     return matchSearch && matchFilter

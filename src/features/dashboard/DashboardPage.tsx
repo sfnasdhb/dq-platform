@@ -13,7 +13,9 @@ import { Card, CardHeader, CardTitle } from '../../components/ui/Card'
 import { Badge } from '../../components/ui/Badge'
 import { HealthScoreBadge } from '../../components/shared/HealthScoreBadge'
 import { Skeleton, SkeletonCard } from '../../components/ui/Skeleton'
-import { mockDatasets, mockAgents, mockFindings, mockAlerts, generateSparkline } from '../../lib/mockData'
+import { generateSparkline } from '../../lib/mockData'
+import { useDatasets, useAgents, useFindings, useAlerts } from '../../hooks/useApi'
+import type { Dataset } from '../../types'
 import { useAlertStore } from '../../stores/alertStore'
 import { formatNumber, formatRelativeTime, statusColor, cn } from '../../lib/utils'
 
@@ -78,7 +80,7 @@ function MiniSparkline({ data, color }: { data: { day: number; value: number }[]
 }
 
 // ── Dataset Health Card ───────────────────────────────────────────────────────
-function DatasetRow({ ds, onClick }: { ds: typeof mockDatasets[0]; onClick: () => void }) {
+function DatasetRow({ ds, onClick }: { ds: Dataset; onClick: () => void }) {
   const sparkData = generateSparkline(ds.health_score)
   const scoreColor = ds.health_score >= 90 ? '#10b981' : ds.health_score >= 70 ? '#f59e0b' : '#f43f5e'
 
@@ -119,9 +121,10 @@ const trendData = Array.from({ length: 14 }, (_, i) => ({
 
 // ── Agent summary ─────────────────────────────────────────────────────────────
 function AgentSummary() {
-  const total    = mockAgents.length
-  const healthy  = mockAgents.filter((a) => a.status === 'HEALTHY' || a.status === 'PROCESSING').length
-  const unhealthy = mockAgents.filter((a) => a.status === 'UNHEALTHY').length
+  const agents = useAgents()
+  const total    = agents.length
+  const healthy  = agents.filter((a) => a.status === 'HEALTHY' || a.status === 'PROCESSING').length
+  const unhealthy = agents.filter((a) => a.status === 'UNHEALTHY').length
 
   return (
     <div className="flex items-center gap-4 text-sm">
@@ -146,16 +149,23 @@ export function DashboardPage() {
   const { addAlert } = useAlertStore()
   const [loading, setLoading] = useState(true)
 
-  const avgHealth = mockDatasets.reduce((s, d) => s + d.health_score, 0) / mockDatasets.length
-  const criticalFindings = mockFindings.filter((f) => f.severity === 'CRITICAL' && f.status === 'OPEN').length
-  const totalErrors = mockDatasets.reduce((s, d) => s + d.error_count, 0)
+  const datasets = useDatasets()
+  const agents = useAgents()
+  const findings = useFindings()
+  const alerts = useAlerts()
+
+  const avgHealth = datasets.length
+    ? datasets.reduce((s, d) => s + d.health_score, 0) / datasets.length
+    : 0
+  const criticalFindings = findings.filter((f) => f.severity === 'CRITICAL' && f.status === 'OPEN').length
+  const totalErrors = datasets.reduce((s, d) => s + d.error_count, 0)
 
   // Simulate loading
   useEffect(() => {
     const t = setTimeout(() => {
       setLoading(false)
       // Seed initial alerts
-      mockAlerts.forEach((a, i) =>
+      alerts.forEach((a, i) =>
         setTimeout(() => addAlert(a), i * 200)
       )
     }, 800)
@@ -195,7 +205,7 @@ export function DashboardPage() {
         className="grid grid-cols-2 lg:grid-cols-4 gap-4"
       >
         <StatCard icon={<Activity className="w-4 h-4" />} label="Avg Health Score" value={avgHealth.toFixed(1)} delta={2.4} deltaLabel="vs yesterday" color="bg-brand-500/10 text-brand-400" />
-        <StatCard icon={<Database className="w-4 h-4" />} label="Monitored Datasets" value={String(mockDatasets.length)} color="bg-purple-500/10 text-purple-400" />
+        <StatCard icon={<Database className="w-4 h-4" />} label="Monitored Datasets" value={String(datasets.length)} color="bg-purple-500/10 text-purple-400" />
         <StatCard icon={<AlertTriangle className="w-4 h-4" />} label="Critical Findings" value={String(criticalFindings)} delta={-18} deltaLabel="vs yesterday" color="bg-rose-500/10 text-rose-400" />
         <StatCard icon={<CheckCircle2 className="w-4 h-4" />} label="Total Errors (24h)" value={formatNumber(totalErrors)} delta={-5} color="bg-amber-500/10 text-amber-400" />
       </motion.div>
@@ -212,7 +222,7 @@ export function DashboardPage() {
               </button>
             </CardHeader>
             <div className="mt-3">
-              {mockDatasets.map((ds) => (
+              {datasets.map((ds) => (
                 <DatasetRow key={ds.id} ds={ds} onClick={() => navigate(`/datasets/${ds.id}/findings`)} />
               ))}
             </div>
@@ -233,14 +243,14 @@ export function DashboardPage() {
               <AgentSummary />
               <div className="mt-4 space-y-2.5">
                 {(['COORDINATOR','SCHEMA','INGESTION','QUALITY','PROFILER'] as const).map((role) => {
-                  const agents = mockAgents.filter((a) => a.role === role)
-                  const down = agents.filter((a) => a.status === 'UNHEALTHY').length
-                  const frac = (agents.filter((a) => a.status !== 'UNHEALTHY').length / agents.length) * 100
+                  const roleAgents = agents.filter((a) => a.role === role)
+                  const down = roleAgents.filter((a) => a.status === 'UNHEALTHY').length
+                  const frac = roleAgents.length ? (roleAgents.filter((a) => a.status !== 'UNHEALTHY').length / roleAgents.length) * 100 : 0
                   return (
                     <div key={role}>
                       <div className="flex items-center justify-between mb-1">
                         <span className="text-xs text-slate-400">{role}</span>
-                        <span className="text-xs font-mono text-slate-500">{agents.filter((a) => a.status !== 'UNHEALTHY').length}/{agents.length}</span>
+                        <span className="text-xs font-mono text-slate-500">{roleAgents.filter((a) => a.status !== 'UNHEALTHY').length}/{roleAgents.length}</span>
                       </div>
                       <div className="h-1.5 bg-white/6 rounded-full overflow-hidden">
                         <div
@@ -284,9 +294,9 @@ export function DashboardPage() {
               </CardHeader>
               <div className="space-y-3">
                 {[
-                  { label: 'Excellent (>90)', count: mockDatasets.filter(d => d.health_score >= 90).length, color: 'bg-health-good', pct: mockDatasets.filter(d => d.health_score >= 90).length / mockDatasets.length * 100 },
-                  { label: 'Fair (70–90)',    count: mockDatasets.filter(d => d.health_score >= 70 && d.health_score < 90).length, color: 'bg-health-warning', pct: mockDatasets.filter(d => d.health_score >= 70 && d.health_score < 90).length / mockDatasets.length * 100 },
-                  { label: 'Critical (<70)', count: mockDatasets.filter(d => d.health_score < 70).length, color: 'bg-health-critical', pct: mockDatasets.filter(d => d.health_score < 70).length / mockDatasets.length * 100 },
+                  { label: 'Excellent (>90)', count: datasets.filter(d => d.health_score >= 90).length, color: 'bg-health-good', pct: datasets.filter(d => d.health_score >= 90).length / datasets.length * 100 },
+                  { label: 'Fair (70–90)',    count: datasets.filter(d => d.health_score >= 70 && d.health_score < 90).length, color: 'bg-health-warning', pct: datasets.filter(d => d.health_score >= 70 && d.health_score < 90).length / datasets.length * 100 },
+                  { label: 'Critical (<70)', count: datasets.filter(d => d.health_score < 70).length, color: 'bg-health-critical', pct: datasets.filter(d => d.health_score < 70).length / datasets.length * 100 },
                 ].map((row) => (
                   <div key={row.label}>
                     <div className="flex justify-between mb-1">
@@ -314,7 +324,7 @@ export function DashboardPage() {
             </button>
           </CardHeader>
           <div className="divide-y divide-white/4">
-            {mockFindings.filter(f => f.severity === 'CRITICAL').slice(0, 3).map((f) => (
+            {findings.filter(f => f.severity === 'CRITICAL').slice(0, 3).map((f) => (
               <div
                 key={f.id}
                 onClick={() => navigate('/findings')}
@@ -325,7 +335,7 @@ export function DashboardPage() {
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-sm font-medium text-white">{f.column}</span>
                     <Badge className="bg-rose-500/10 text-rose-400 border-rose-500/20">{f.rule_type}</Badge>
-                    <span className="text-xs text-slate-500">{mockDatasets.find(d => d.id === f.dataset_id)?.source_name}</span>
+                    <span className="text-xs text-slate-500">{datasets.find(d => d.id === f.dataset_id)?.source_name}</span>
                   </div>
                   {f.remediation_hint && (
                     <p className="text-xs text-slate-500 mt-1 truncate">{f.remediation_hint}</p>

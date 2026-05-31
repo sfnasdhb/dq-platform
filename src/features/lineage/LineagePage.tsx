@@ -10,7 +10,7 @@ import { Play, AlertTriangle, CheckCircle2, Clock, RefreshCw } from 'lucide-reac
 import { Card, CardHeader, CardTitle } from '../../components/ui/Card'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
-import { mockRuns, mockDatasets } from '../../lib/mockData'
+import { useRuns, useDatasets } from '../../hooks/useApi'
 import { cn, formatRelativeTime, statusColor } from '../../lib/utils'
 import { toast } from 'sonner'
 
@@ -61,7 +61,10 @@ const initEdges: Edge[] = [
 export function LineagePage() {
   const [nodes, , onNodesChange] = useNodesState(initNodes)
   const [edges, setEdges, onEdgesChange] = useEdgesState(initEdges)
-  const [selectedRun, setSelectedRun] = useState(mockRuns[0])
+  const runs = useRuns()
+  const datasets = useDatasets()
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null)
+  const selectedRun = runs.find((r) => r.id === selectedRunId) ?? runs[0]
   const [selectedNode, setSelectedNode] = useState<string | null>(null)
   const [retrying, setRetrying] = useState(false)
 
@@ -80,16 +83,20 @@ export function LineagePage() {
 
   const clickedNode = nodes.find(n => n.id === selectedNode)
 
+  if (!selectedRun) {
+    return <div className="page-container"><p className="text-sm text-slate-500">No pipeline runs yet.</p></div>
+  }
+
   return (
     <div className="page-container space-y-5">
       {/* Run selector */}
       <div className="flex gap-3 overflow-x-auto pb-1">
-        {mockRuns.map((run) => {
-          const ds = mockDatasets.find(d => d.id === run.dataset_id)
+        {runs.map((run) => {
+          const ds = datasets.find(d => d.id === run.dataset_id)
           return (
             <button
               key={run.id}
-              onClick={() => setSelectedRun(run)}
+              onClick={() => setSelectedRunId(run.id)}
               className={cn(
                 'flex-shrink-0 flex items-center gap-2.5 px-3 py-2.5 rounded-xl border transition-all text-left',
                 selectedRun.id === run.id
@@ -144,7 +151,7 @@ export function LineagePage() {
             <div className="space-y-2 text-xs">
               {[
                 { k: 'Run ID',   v: selectedRun.id },
-                { k: 'Dataset',  v: mockDatasets.find(d => d.id === selectedRun.dataset_id)?.source_name },
+                { k: 'Dataset',  v: datasets.find(d => d.id === selectedRun.dataset_id)?.source_name },
                 { k: 'Started',  v: formatRelativeTime(selectedRun.started_at) },
                 { k: 'Duration', v: selectedRun.duration_ms ? `${(selectedRun.duration_ms / 1000).toFixed(0)}s` : '-' },
               ].map(({ k, v }) => (

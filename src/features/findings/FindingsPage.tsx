@@ -7,7 +7,8 @@ import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
 import { Table } from '../../components/ui/Table'
-import { mockFindings, mockDatasets, generateSparkline } from '../../lib/mockData'
+import { generateSparkline } from '../../lib/mockData'
+import { useFindings, useDatasets } from '../../hooks/useApi'
 import { cn, formatNumber, formatRelativeTime, severityColor, statusColor } from '../../lib/utils'
 import type { Finding, Severity } from '../../types'
 import { toast } from 'sonner'
@@ -30,7 +31,8 @@ function TrendChart({ baseline }: { baseline: number }) {
 
 // ── Finding Detail Modal ───────────────────────────────────────────────────────
 function FindingDetailModal({ finding, onClose, onAck }: { finding: Finding; onClose: () => void; onAck: (id: string) => void }) {
-  const dataset = mockDatasets.find(d => d.id === finding.dataset_id)
+  const datasets = useDatasets()
+  const dataset = datasets.find(d => d.id === finding.dataset_id)
   const sampleRecords = Array.from({ length: 5 }, (_, i) => ({
     id: `rec_${i+1}`, value: finding.rule_type === 'RANGE' ? -(Math.random() * 500).toFixed(2) : null, ts: new Date(Date.now() - i * 60000).toISOString()
   }))
@@ -170,17 +172,24 @@ export function FindingsPage() {
   const [search, setSearch] = useState('')
   const [severityFilter, setSeverityFilter] = useState<Severity | 'ALL'>('ALL')
   const [selected, setSelected] = useState<Finding | null>(null)
-  const [findings, setFindings] = useState(mockFindings)
+  const [ackIds, setAckIds] = useState<Set<string>>(new Set())
+
+  const datasets = useDatasets()
+  const apiFindings = useFindings()
+  // live findings + local acknowledge overrides
+  const findings = apiFindings.map((f) =>
+    ackIds.has(f.id) ? { ...f, status: 'ACKNOWLEDGED' as const } : f
+  )
 
   const filtered = findings.filter((f) => {
-    const ds = mockDatasets.find(d => d.id === f.dataset_id)
+    const ds = datasets.find(d => d.id === f.dataset_id)
     const matchSearch = f.column.includes(search) || ds?.source_name.includes(search) || false
     const matchSev = severityFilter === 'ALL' || f.severity === severityFilter
     return matchSearch && matchSev
   })
 
   const handleAck = (id: string) => {
-    setFindings((prev) => prev.map((f) => f.id === id ? { ...f, status: 'ACKNOWLEDGED' as const } : f))
+    setAckIds((prev) => new Set(prev).add(id))
   }
 
   return (
@@ -236,7 +245,7 @@ export function FindingsPage() {
             { key: 'severity', header: 'Severity', render: (_, f: Finding) => <Badge className={severityColor(f.severity)} dot dotClass={f.severity === 'CRITICAL' ? 'bg-health-critical' : f.severity === 'WARNING' ? 'bg-health-warning' : 'bg-cyan-400'}>{f.severity}</Badge> },
             { key: 'column',   header: 'Column',   render: (v) => <span className="font-mono text-white">{String(v)}</span> },
             { key: 'rule_type',header: 'Rule',     render: (v) => <span className="text-slate-400">{String(v)}</span> },
-            { key: 'dataset_id',header:'Dataset',  render: (_, f: Finding) => <span className="text-slate-400">{mockDatasets.find(d => d.id === f.dataset_id)?.source_name}</span> },
+            { key: 'dataset_id',header:'Dataset',  render: (_, f: Finding) => <span className="text-slate-400">{datasets.find(d => d.id === f.dataset_id)?.source_name}</span> },
             { key: 'error_rate',header:'Error Rate',render:(v) => <span className="font-mono text-health-critical">{Number(v).toFixed(3)}%</span> },
             { key: 'error_count',header:'Errors',  render:(v) => <span className="font-mono text-amber-400">{formatNumber(Number(v))}</span> },
             { key: 'status',   header: 'Status',   render: (v) => <Badge className={statusColor(String(v))}>{String(v)}</Badge> },
