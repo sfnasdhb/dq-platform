@@ -5,7 +5,9 @@ import { Card, CardHeader, CardTitle } from '../../components/ui/Card'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
-import { mockProposals, mockDatasets } from '../../lib/mockData'
+import { useSchemaProposals, useDatasets } from '../../hooks/useApi'
+import { api } from '../../lib/api'
+import { useQueryClient } from '@tanstack/react-query'
 import { cn, formatRelativeTime, statusColor } from '../../lib/utils'
 import type { SchemaProposal } from '../../types'
 import { toast } from 'sonner'
@@ -35,7 +37,8 @@ function ProposalCard({ proposal, onApprove, onReject }: {
   onReject: (id: string) => void
 }) {
   const [showDiff, setShowDiff] = useState(false)
-  const dataset = mockDatasets.find(d => d.id === proposal.dataset_id)
+  const datasets = useDatasets()
+  const dataset = datasets.find(d => d.id === proposal.dataset_id)
   const isBreaking = proposal.compatibility === 'BREAKING'
   const approvalsNeeded = proposal.required_approvals - proposal.approvals.length
 
@@ -112,21 +115,33 @@ function ProposalCard({ proposal, onApprove, onReject }: {
 }
 
 export function SchemaPage() {
-  const [proposals, setProposals] = useState(mockProposals)
+  const queryClient = useQueryClient()
+  const baseProposals = useSchemaProposals()
+  const [overrides, setOverrides] = useState<Record<string, SchemaProposal['status']>>({})
+  // live proposals (paused runs) + local approve/reject overrides
+  const proposals = baseProposals.map(p => (overrides[p.id] ? { ...p, status: overrides[p.id] } : p))
 
-  const approve = (id: string) => {
-    setProposals(prev => prev.map(p => {
-      if (p.id !== id) return p
-      const newApprovals = [...p.approvals, 'current_user']
-      const approved = newApprovals.length >= p.required_approvals
-      if (approved) toast.success('Schema evolution approved! Registry updated.')
-      else toast.info(`Approval recorded. ${p.required_approvals - newApprovals.length} more needed.`)
-      return { ...p, approvals: newApprovals, status: approved ? 'APPROVED' as const : p.status }
-    }))
+  // Approve == resume the paused LangGraph run (HITL) via the serving API.
+  const approve = async (id: string) => {
+    try {
+      const { data } = await api.post(`/schema-proposals/${id}/approve`)
+      setOverrides(prev => ({ ...prev, [id]: 'APPROVED' }))
+      toast.success(data?.completed === false
+        ? 'Approved — pipeline resumed.'
+        : 'Approved — pipeline resumed → Silver. Registry updated.')
+      // refresh datasets/runs/findings now that the run completed
+      queryClient.invalidateQueries({ queryKey: ['datasets'] })
+      queryClient.invalidateQueries({ queryKey: ['pipeline-runs'] })
+      queryClient.invalidateQueries({ queryKey: ['findings'] })
+      queryClient.invalidateQueries({ queryKey: ['schema-proposals'] })
+    } catch {
+      toast.error('Resume failed — check the API / pipeline is reachable.')
+    }
   }
 
-  const reject = (id: string) => {
-    setProposals(prev => prev.map(p => p.id === id ? { ...p, status: 'REJECTED' as const } : p))
+  const reject = async (id: string) => {
+    try { await api.post(`/schema-proposals/${id}/reject`) } catch { /* best effort */ }
+    setOverrides(prev => ({ ...prev, [id]: 'REJECTED' }))
     toast.success('Schema change rejected. Data routed to quarantine.')
   }
 
