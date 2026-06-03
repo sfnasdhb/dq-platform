@@ -31,10 +31,11 @@ function DiffRow({ field, state }: { field: { name: string; type: string; nullab
   )
 }
 
-function ProposalCard({ proposal, onApprove, onReject }: {
+function ProposalCard({ proposal, onApprove, onReject, busy }: {
   proposal: SchemaProposal
   onApprove: (id: string) => void
   onReject: (id: string) => void
+  busy: boolean
 }) {
   const [showDiff, setShowDiff] = useState(false)
   const datasets = useDatasets()
@@ -102,11 +103,11 @@ function ProposalCard({ proposal, onApprove, onReject }: {
 
       {proposal.status === 'PENDING' && (
         <div className="flex gap-2">
-          <Button variant="danger" size="sm" icon={<X className="w-3.5 h-3.5" />} className="flex-1" onClick={() => onReject(proposal.id)}>
+          <Button variant="danger" size="sm" icon={<X className="w-3.5 h-3.5" />} className="flex-1" disabled={busy} onClick={() => onReject(proposal.id)}>
             Reject
           </Button>
-          <Button size="sm" icon={<Check className="w-3.5 h-3.5" />} className="flex-1" onClick={() => onApprove(proposal.id)}>
-            {isBreaking && approvalsNeeded > 1 ? `Approve (${proposal.approvals.length + 1}/${proposal.required_approvals})` : 'Approve'}
+          <Button size="sm" icon={<Check className="w-3.5 h-3.5" />} className="flex-1" loading={busy} disabled={busy} onClick={() => onApprove(proposal.id)}>
+            {busy ? 'Resuming pipeline…' : (isBreaking && approvalsNeeded > 1 ? `Approve (${proposal.approvals.length + 1}/${proposal.required_approvals})` : 'Approve')}
           </Button>
         </div>
       )}
@@ -118,13 +119,17 @@ export function SchemaPage() {
   const queryClient = useQueryClient()
   const baseProposals = useSchemaProposals()
   const [overrides, setOverrides] = useState<Record<string, SchemaProposal['status']>>({})
+  const [processing, setProcessing] = useState<string | null>(null)
   // live proposals (paused runs) + local approve/reject overrides
   const proposals = baseProposals.map(p => (overrides[p.id] ? { ...p, status: overrides[p.id] } : p))
 
   // Approve == resume the paused LangGraph run (HITL) via the serving API.
   const approve = async (id: string) => {
+    setProcessing(id)
+    toast.info('Resuming pipeline… (running Spark validation, may take ~30–60s)')
     try {
-      const { data } = await api.post(`/schema-proposals/${id}/approve`)
+      // resume runs the full pipeline synchronously → allow up to 3 min
+      const { data } = await api.post(`/schema-proposals/${id}/approve`, {}, { timeout: 180000 })
       setOverrides(prev => ({ ...prev, [id]: 'APPROVED' }))
       toast.success(data?.completed === false
         ? 'Approved — pipeline resumed.'
@@ -136,6 +141,8 @@ export function SchemaPage() {
       queryClient.invalidateQueries({ queryKey: ['schema-proposals'] })
     } catch {
       toast.error('Resume failed — check the API / pipeline is reachable.')
+    } finally {
+      setProcessing(null)
     }
   }
 
@@ -162,7 +169,7 @@ export function SchemaPage() {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {proposals.map((p) => (
           <motion.div key={p.id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
-            <ProposalCard proposal={p} onApprove={approve} onReject={reject} />
+            <ProposalCard proposal={p} onApprove={approve} onReject={reject} busy={processing === p.id} />
           </motion.div>
         ))}
       </div>

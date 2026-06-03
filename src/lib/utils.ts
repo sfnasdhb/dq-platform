@@ -22,8 +22,10 @@ export function formatBytes(bytes: number): string {
   return `${bytes} B`
 }
 
-export function formatRelativeTime(date: Date | string): string {
+export function formatRelativeTime(date: Date | string | null | undefined): string {
+  if (!date) return '—'
   const d = typeof date === 'string' ? new Date(date) : date
+  if (isNaN(d.getTime())) return '—'
   const diff = Date.now() - d.getTime()
   const minutes = Math.floor(diff / 60_000)
   if (minutes < 1)  return 'just now'
